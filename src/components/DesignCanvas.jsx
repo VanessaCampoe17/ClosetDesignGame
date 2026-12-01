@@ -17,13 +17,13 @@ const LAYER_ORDER = {
 const GARMENT_FIT = {
   tops: {
     x: 300,
-    y: 210,
+    y: 270,
     width: 145,
     height: 175,
   },
   bottoms: {
     x: 300,
-    y: 385,
+    y: 450,
     width: 125,
     height: 165,
   },
@@ -33,9 +33,9 @@ const GARMENT_FIT = {
     width: 90,
     height: 55,
   },
-    headwear: {
+  headwear: {
     x: 300,
-    y: 60,
+    y: 75,
     width: 95,
     height: 50,
   },
@@ -68,43 +68,94 @@ function getBodyLandmarks(frame, bodyType) {
 function getGarmentFit(garment, frame, bodyType) {
   const body = getBodyLandmarks(frame, bodyType);
 
-  //Start with the existing clothing positions.
-  const base = GARMENT_FIT[garment.category];
+  const fit = {
+    x: 300,
+    y: 0,
+    width: 0,
+    height: 0,
+  };
 
-  if (!base) return null;
+  switch (garment.category) {
+    case "tops":
+      fit.width = body.shoulders * 1.65;
+      fit.height = 220;
+      fit.y = 235;
+      break;
 
-  //Jackets need to cover the shoulders.
-  if (garment.id === "1950s-na-greaser-jacket-01") {
-    return {
-      ...base,
-      width: body.shoulders * 1.5,
-      height: 175,
-      y: 205,
-    };
+    case "bottoms":
+      fit.width = body.hips * 2.5;
+      fit.height = 240;
+      fit.y = 420;
+      break;
+
+    case "headwear":
+      fit.width = 115;
+      fit.height = 60;
+      fit.y = 25;
+      break;
+
+    case "shoes":
+      fit.width = 90;
+      fit.height = 55;
+      fit.y = 730;
+      break;
+
+    default:
+      return null;
   }
 
-  //Corsets sit lower and fit closer to the waist.
-  if (garment.id === "1890s-eu-victorian-corset-01") {
-    return {
-      ...base,
-      width: body.shoulders * 0.95,
-      height: 155,
-      y: 235,
-    };
+  switch (garment.id) {
+    case "1890s-eu-victorian-corset-01":
+      fit.width = body.shoulders * 1.45;
+      fit.height = 230;
+      fit.y = 235;
+      break;
+
+    case "1890s-eu-edwardian-skirt-01":
+      fit.width = body.hips * 2.8;
+      fit.height = 260;
+      fit.y = 420;
+      break;
+
+    case "1990s-ea-harajuku-skirt-01":
+      fit.width = body.hips * 2.4;
+      fit.height = 140;
+      fit.y = 360;
+      break;
+
+    case "1990s-na-carpenter-jeans-01":
+      fit.width = body.hips * 1.5;
+      fit.height = 380;
+      fit.y = 515;
+      break;
   }
 
-  // Skirts fit around the hips.
-  if (garment.id === "1990s-ea-harajuku-skirt-01") {
-    return {
-      ...base,
-      width: body.hips * 1.83,
-      height: 190,
-      y: 400,
-    };
-  }
-
-  return base;
+  return fit;
 }
+
+function applyGarmentFit(garment, garmentInfo, frame, bodyType) {
+  const fit = getGarmentFit(garmentInfo, frame, bodyType);
+
+  if (!fit) return;
+
+  garment.set({
+    originX: "center",
+    originY: "center",
+    scaleX: fit.width / garment.width,
+    scaleY: fit.height / garment.height,
+    selectable: false,
+    evented: false,
+  });
+
+  garment.setPositionByOrigin(
+    new fabric.Point(fit.x, fit.y),
+    "center",
+    "center"
+  );
+
+  garment.setCoords();
+}
+
 //Gets the layer type from the saved data.
 function getLayer(object) {
   return object.data?.layerType ?? object.layerType ?? "accessories";
@@ -611,6 +662,37 @@ mannequin.setCoords();
       mannequinRef.current = mannequin;
       canvas.add(mannequin);
 
+      // Refit every equipped garment to the new mannequin.
+const garments = canvas.getObjects().filter(
+  (object) => object.data?.role === "garment"
+);
+
+garments.forEach((garment) => {
+  const garmentInfo = clothingCatalog.items.find(
+    (item) => item.id === garment.data?.garmentId
+  );
+
+  if (!garmentInfo) return;
+
+  applyGarmentFit(
+    garment,
+    garmentInfo,
+    frame,
+    bodyType
+  );
+});
+
+// Update the drawing boundary.
+if (activeDrawingGarmentRef.current) {
+  updateGarmentBoundary(
+    canvas,
+    garmentBoundaryRef.current,
+    activeDrawingGarmentRef.current
+  );
+}
+
+canvas.requestRenderAll();
+
       // UPDATED (Week 4): Keeps the mannequin behind the clothing.
       sortCanvasLayers(canvas);
     } catch (error) {
@@ -648,34 +730,20 @@ useEffect(() => {
       if (!mannequin) return;
 
       // UPDATED (Week 5): Fit clothing to the selected mannequin.
-       const fit = getGarmentFit(selectedGarment, frame, bodyType);
+garment.set({
+  data: {
+    role: "garment",
+    layerType: category,
+    garmentId: selectedGarment.id,
+  },
+});
 
-      if (!fit) return;
-
-      const scaleX = fit.width / garment.width;
-      const scaleY = fit.height / garment.height;
-
-      garment.set({
-        originX: "center",
-        originY: "center",
-        scaleX: scaleX,
-        scaleY: scaleY,
-        selectable: false,
-        evented: false,
-        data: {
-          role: "garment",
-          layerType: category,
-          garmentId: selectedGarment.id,
-        },
-      });
-      // UPDATED (Week 5): Centers clothing over the correct body area.
-        garment.setPositionByOrigin(
-        new fabric.Point(fit.x, fit.y),
-         "center",
-         "center"
-         );
-
-      garment.setCoords();
+applyGarmentFit(
+  garment,
+  selectedGarment,
+  frame,
+  bodyType
+);
 
       const removedDrawings = []; //save the clothing change
 
@@ -734,7 +802,7 @@ useEffect(() => {
   return () => {
     cancelled = true;
   };
-}, [selectedGarment, frame, bodyType]);
+}, [selectedGarment]);
 
   // Keep Fabric's logical 600x800 drawing area while scaling its display on narrow screens.
   useEffect(() => {
