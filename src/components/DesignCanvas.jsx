@@ -134,18 +134,71 @@ function getGarmentFit(garment, frame, bodyType) {
   return fit;
 }
 
+function resizeGarmentDrawings(canvas, garment, oldFit) {
+  const newCenter = garment.getCenterPoint();
+
+  const ratioX = garment.scaleX / oldFit.scaleX;
+  const ratioY = garment.scaleY / oldFit.scaleY;
+
+  const drawings = canvas.getObjects().filter(
+    (object) =>
+      object.data?.role === "garment-drawing" &&
+      object.data?.garmentId === garment.data?.garmentId
+  );
+
+  function transformObject(object) {
+    const center = object.getCenterPoint();
+
+    const offsetX = center.x - oldFit.center.x;
+    const offsetY = center.y - oldFit.center.y;
+
+    object.set({
+      scaleX: object.scaleX * ratioX,
+      scaleY: object.scaleY * ratioY,
+    });
+
+    object.setPositionByOrigin(
+      new fabric.Point(
+        newCenter.x + offsetX * ratioX,
+        newCenter.y + offsetY * ratioY
+      ),
+      "center",
+      "center"
+    );
+
+    object.setCoords();
+    object.dirty = true;
+  }
+
+  drawings.forEach((drawing) => {
+    transformObject(drawing);
+
+    // Resize the clipping boundary along with the drawing.
+    if (drawing.clipPath?.absolutePositioned) {
+      transformObject(drawing.clipPath);
+    }
+  });
+
+  canvas.requestRenderAll();
+}
+
 function applyGarmentFit(garment, garmentInfo, frame, bodyType) {
   const fit = getGarmentFit(garmentInfo, frame, bodyType);
 
   if (!fit) return;
+
+  // Remember the garment's previous position and scale.
+  const oldFit = {
+    center: garment.getCenterPoint(),
+    scaleX: garment.scaleX || 1,
+    scaleY: garment.scaleY || 1,
+  };
 
   garment.set({
     originX: "center",
     originY: "center",
     scaleX: fit.width / garment.width,
     scaleY: fit.height / garment.height,
-    selectable: false,
-    evented: false,
   });
 
   garment.setPositionByOrigin(
@@ -155,6 +208,15 @@ function applyGarmentFit(garment, garmentInfo, frame, bodyType) {
   );
 
   garment.setCoords();
+
+  // Resize existing drawings whenever the garment changes.
+  if (garment.canvas) {
+    resizeGarmentDrawings(
+      garment.canvas,
+      garment,
+      oldFit
+    );
+  }
 }
 
 //Gets the layer type from the saved data.
