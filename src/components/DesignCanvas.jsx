@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as fabric from "fabric";
 import { restoreCanvas, serializeCanvas } from "../utils/canvasSerialization";
+import { floodFill } from "../utils/floodFill";
 
 //Gets the mannequin and clothing information.
 import clothingCatalog from "../data/clothingCatalog.json";
@@ -303,6 +304,102 @@ async function erasePaintObject(paint, eraser, canvasWidth, canvasHeight) {
   }
 }
 
+async function fillGarmentRegion(
+  canvas,
+  garment,
+  point,
+  color
+) {
+  const width = canvas.getWidth();
+  const height = canvas.getHeight();
+
+  // Create a temporary canvas containing only the target garment.
+  const temporaryCanvas = new fabric.StaticCanvas(null, {
+  width,
+  height,
+  enableRetinaScaling: false,
+  renderOnAddRemove: false,
+  backgroundColor: "transparent",
+});
+
+  try {
+    const garmentClone = await garment.clone();
+
+    temporaryCanvas.add(garmentClone);
+
+    // Include existing paint and drawings on this garment.
+    const drawings = canvas.getObjects().filter(
+      (object) =>
+        object.data?.role === "garment-drawing" &&
+        object.data?.garmentId === garment.data?.garmentId
+    );
+
+    for (const drawing of drawings) {
+      const clone = await drawing.clone();
+      temporaryCanvas.add(clone);
+    }
+
+    temporaryCanvas.renderAll();
+
+    const context = temporaryCanvas.lowerCanvasEl.getContext("2d");
+
+    const imageData = context.getImageData(
+      0,
+      0,
+      width,
+      height
+    );
+
+    // Fill the enclosed region that was clicked.
+    const filledRegion = floodFill(
+      imageData,
+      point.x,
+      point.y,
+      color
+    );
+
+    if (!filledRegion) return null;
+
+    // Convert the filled region into a transparent image.
+    const outputCanvas = document.createElement("canvas");
+
+    outputCanvas.width = width;
+    outputCanvas.height = height;
+
+    const outputContext = outputCanvas.getContext("2d");
+
+    outputContext.putImageData(filledRegion, 0, 0);
+
+    const fillImage = await fabric.FabricImage.fromURL(
+      outputCanvas.toDataURL("image/png")
+    );
+
+    fillImage.set({
+      left: 0,
+      top: 0,
+      originX: "left",
+      originY: "top",
+      selectable: false,
+      evented: false,
+      data: {
+        role: "garment-drawing",
+        garmentId: garment.data?.garmentId,
+        layerType: "accessories",
+        paintType: "fill",
+      },
+    });
+
+    // Prevent paint from extending outside the garment.
+    fillImage.clipPath = await makeGarmentClip(garment);
+
+    fillImage.setCoords();
+
+    return fillImage;
+  } finally {
+    await temporaryCanvas.dispose();
+  }
+}
+
 //Uses the clothing shape for drawing clips.
 async function makeGarmentClip(garment) {
   const clip = await garment.clone();
@@ -410,6 +507,17 @@ function saveHistory(action) {
   const [strokeColor, setStrokeColor] = useState("#ff0000");
   const [opacity, setOpacity] = useState(1);
   const [isEraser, setIsEraser] = useState(false);
+
+  const [isFill, setIsFill] = useState(false);
+
+const isFillRef = useRef(false);
+const fillColorRef = useRef("#ff0000");
+const fillBusyRef = useRef(false);
+
+useEffect(() => {
+  isFillRef.current = isFill;
+  fillColorRef.current = strokeColor;
+}, [isFill, strokeColor]);
 
   const isEraserRef = useRef(false);
 
@@ -579,10 +687,75 @@ const clip = await makeGarmentClip(target);
     canvas.on("path:created", handlePathCreated);
     sortCanvasLayers(canvas);
 
+    // Paint bucket tool.
+const handleFillClick = async (event) => {
+  if (!isFillRef.current || fillBusyRef.current) return;
+
+  const point = canvas.getScenePoint(event.e);
+
+  // Find the topmost garment underneath the click.
+  const garments = canvas
+    .getObjects()
+    .filter(
+      (object) => object.data?.role === "garment"
+    )
+    .reverse();
+
+  const target = garments.find(
+    (garment) => garment.containsPoint(point)
+  );
+
+  if (!target) return;
+
+  fillBusyRef.current = true;
+
+  try {
+    const filledRegion = await fillGarmentRegion(
+      canvas,
+      target,
+      point,
+      fillColorRef.current
+    );
+
+    if (!filledRegion) return;
+
+    // Make sure the garment still exists.
+    if (!canvas.getObjects().includes(target)) return;
+
+    canvas.add(filledRegion);
+
+    // Reuse the existing drawing undo/redo system.
+    saveHistory({
+      type: "drawing",
+      path: filledRegion,
+    });
+
+    activeDrawingGarmentRef.current = target;
+
+    updateGarmentBoundary(
+      canvas,
+      garmentBoundaryRef.current,
+      target
+    );
+
+    sortCanvasLayers(canvas);
+    canvas.requestRenderAll();
+
+  } catch (error) {
+    console.error("Paint bucket failed:", error);
+  } finally {
+    fillBusyRef.current = false;
+  }
+};
+
+canvas.on("mouse:down", handleFillClick);
+
     
 return () => {
   cancelAnimationFrame(animationFrameId);
   canvas.off("path:created", handlePathCreated);
+
+  canvas.off("mouse:down", handleFillClick);
 
   // Sprint 3: Release references to unused canvas objects.
   undoStackRef.current = [];
@@ -974,6 +1147,12 @@ if (garmentExists || (isMannequinDrawing && mannequinRef.current)) {
     const canvas = fabricCanvasRef.current;
     if (!canvas || !canvas.freeDrawingBrush) return;
 
+    canvas.isDrawingMode = !isFill;
+
+canvas.defaultCursor = isFill
+  ? "crosshair"
+  : "default";
+
     canvas.freeDrawingBrush.width = strokeWidth;
     const hex = strokeColor.replace("#", "");
     const r = parseInt(hex.substring(0, 2), 16);
@@ -983,7 +1162,7 @@ if (garmentExists || (isMannequinDrawing && mannequinRef.current)) {
 canvas.freeDrawingBrush.color = isEraser
   ? "rgba(0, 0, 0, 1)"
   : `rgba(${r}, ${g}, ${b}, ${opacity})`;
-  }, [strokeWidth, strokeColor, opacity, isEraser]);
+  }, [strokeWidth, strokeColor, opacity, isEraser, isFill]);
 
   return (
     <div>
@@ -1020,12 +1199,49 @@ canvas.freeDrawingBrush.color = isEraser
           />
         </label>
         <button
-          type="button"
-          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          onClick={() => setIsEraser((prev) => !prev)}
-        >
-          {isEraser ? "Switch to Brush" : "Switch to Eraser"}
-        </button>
+  type="button"
+  onClick={() => {
+    setIsEraser(false);
+    setIsFill(false);
+  }}
+  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+    !isEraser && !isFill
+      ? "bg-blue-600 text-white"
+      : "bg-white hover:bg-gray-100"
+  }`}
+>
+  Brush
+</button>
+
+<button
+  type="button"
+  onClick={() => {
+    setIsEraser(true);
+    setIsFill(false);
+  }}
+  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+    isEraser
+      ? "bg-blue-600 text-white"
+      : "bg-white hover:bg-gray-100"
+  }`}
+>
+  Eraser
+</button>
+
+<button
+  type="button"
+  onClick={() => {
+    setIsEraser(false);
+    setIsFill(true);
+  }}
+  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+    isFill
+      ? "bg-blue-600 text-white"
+      : "bg-white hover:bg-gray-100"
+  }`}
+>
+  Fill
+</button>
 
 <button
   type="button"
