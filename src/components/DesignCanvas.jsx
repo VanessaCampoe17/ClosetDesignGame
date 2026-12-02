@@ -322,11 +322,20 @@ async function erasePaintObject(paint, eraser, canvasWidth, canvasHeight) {
   if (right <= left || bottom <= top) return null;
 
   const source = new fabric.StaticCanvas(null, {
-    width: canvasWidth, height: canvasHeight, renderOnAddRemove: false,
-  });
-  const mask = new fabric.StaticCanvas(null, {
-    width: canvasWidth, height: canvasHeight, renderOnAddRemove: false,
-  });
+  width: canvasWidth,
+  height: canvasHeight,
+  enableRetinaScaling: false,
+  renderOnAddRemove: false,
+  backgroundColor: "transparent",
+});
+
+const mask = new fabric.StaticCanvas(null, {
+  width: canvasWidth,
+  height: canvasHeight,
+  enableRetinaScaling: false,
+  renderOnAddRemove: false,
+  backgroundColor: "transparent",
+});
   try {
     const paintCopy = await paint.clone();
     const eraseCopy = await eraser.clone();
@@ -659,43 +668,69 @@ if (onRegisterCanvas) {
     const handlePathCreated = async (e) => {
     const path = e.path;
 
-    // Erase only the paint associated with the currently selected target.
-    if (isEraserRef.current) {
-      canvas.remove(path);
-      const target = activeDrawingGarmentRef.current || mannequinRef.current;
-      const role = target?.data?.role === 'mannequin'
-        ? 'mannequin-drawing' : 'garment-drawing';
-      const garmentId = target?.data?.garmentId;
+    // Erase paint from any clothing or mannequin drawing.
+if (isEraserRef.current) {
+  canvas.remove(path);
+  path.setCoords();
 
-      // Queue operations so fast consecutive erase gestures cannot race.
-      eraseQueueRef.current = eraseQueueRef.current.then(async () => {
-        if (!target || !canvas.getObjects().includes(target)) return;
-        const affected = canvas.getObjects().filter((object) =>
-          object.data?.role === role &&
-          (role === 'mannequin-drawing' || object.data?.garmentId === garmentId) &&
-          object.intersectsWithObject(path)
+  // Queue erase operations to prevent overlapping updates.
+  eraseQueueRef.current = eraseQueueRef.current
+    .then(async () => {
+      const affected = canvas.getObjects().filter(
+        (object) =>
+          (
+            object.data?.role === "garment-drawing" ||
+            object.data?.role === "mannequin-drawing"
+          ) &&
+          (
+            object.intersectsWithObject(path) ||
+            path.isContainedWithinObject(object) ||
+            object.isContainedWithinObject(path)
+          )
+      );
+
+      const changes = [];
+
+      for (const original of affected) {
+        if (!canvas.getObjects().includes(original)) continue;
+
+        const replacement = await erasePaintObject(
+          original,
+          path,
+          canvas.getWidth(),
+          canvas.getHeight()
         );
-        const changes = [];
-        for (const original of affected) {
-          if (!canvas.getObjects().includes(original)) continue;
-          const replacement = await erasePaintObject(
-            original, path, canvas.getWidth(), canvas.getHeight()
-          );
-          if (!replacement || !canvas.getObjects().includes(original)) continue;
-          const index = canvas.getObjects().indexOf(original);
-          canvas.remove(original);
-          canvas.insertAt(index, replacement);
-          changes.push({ original, replacement });
-        }
-        if (changes.length) {
-          saveHistory({ type: 'erase', changes });
-          sortCanvasLayers(canvas);
-        }
-        canvas.requestRenderAll();
-      }).catch((error) => console.error('Erase failed:', error));
-      return;
-    }
 
+        if (
+          !replacement ||
+          !canvas.getObjects().includes(original)
+        ) continue;
+
+        const index = canvas.getObjects().indexOf(original);
+
+        canvas.remove(original);
+        canvas.insertAt(index, replacement);
+
+        changes.push({ original, replacement });
+      }
+
+      if (changes.length) {
+        saveHistory({
+          type: "erase",
+          changes,
+        });
+
+        sortCanvasLayers(canvas);
+      }
+
+      canvas.requestRenderAll();
+    })
+    .catch((error) => {
+      console.error("Erase failed:", error);
+    });
+
+  return;
+}
 
     //Draw on the currently selected garment.
   // Draw on clothing when selected; otherwise draw on the mannequin.
@@ -956,7 +991,12 @@ useEffect(() => {
       if (cancelled || loadId !== garmentLoadRef.current) return;
 
       const category = selectedGarment.category;
-      const oldGarment = equippedGarmentsRef.current[category];
+
+const oldGarment = canvas.getObjects().find(
+  (object) =>
+    object.data?.role === "garment" &&
+    object.data?.layerType === category
+) || null;
 
       // Starting size and position for testing the SVG.
       // We'll replace this with body-landmark fitting.
@@ -980,27 +1020,35 @@ applyGarmentFit(
   bodyType
 );
 
-      const removedDrawings = []; //save the clothing change
+      const removedDrawings = [];
 
-      if (oldGarment) {
-           const oldId = oldGarment.data?.garmentId;
+// Find all existing garments in the same category.
+const previousGarments = canvas.getObjects().filter(
+  (object) =>
+    object.data?.role === "garment" &&
+    object.data?.layerType === category
+);
 
-          //Only remove drawings when switching to a different garment.
-           if (oldId !== selectedGarment.id) {
-            canvas.getObjects()
-              .filter((object) =>
-                 object.data?.role === "garment-drawing" &&
-                 object.data?.garmentId === oldId
-          )
-       .forEach((object) => {
-        removedDrawings.push(object);
-        canvas.remove(object);
-          });
-        }
+for (const previousGarment of previousGarments) {
+  const oldId = previousGarment.data?.garmentId;
 
-        canvas.remove(oldGarment);
-      
-      }
+  // Remove all paint associated with the old garment.
+  if (oldId !== selectedGarment.id) {
+    const oldDrawings = canvas.getObjects().filter(
+      (object) =>
+        object.data?.role === "garment-drawing" &&
+        object.data?.garmentId === oldId
+    );
+
+    oldDrawings.forEach((object) => {
+      removedDrawings.push(object);
+      canvas.remove(object);
+    });
+  }
+
+  // Remove the old clothing itself.
+  canvas.remove(previousGarment);
+}
 
       equippedGarmentsRef.current[category] = garment;
       canvas.add(garment);
