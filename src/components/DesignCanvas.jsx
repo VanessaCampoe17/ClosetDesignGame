@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as fabric from "fabric";
 import { restoreCanvas, serializeCanvas } from "../utils/canvasSerialization";
+import { floodFill } from "../utils/floodFill";
 
 //Gets the mannequin and clothing information.
 import clothingCatalog from "../data/clothingCatalog.json";
@@ -17,13 +18,13 @@ const LAYER_ORDER = {
 const GARMENT_FIT = {
   tops: {
     x: 300,
-    y: 210,
+    y: 270,
     width: 145,
     height: 175,
   },
   bottoms: {
     x: 300,
-    y: 385,
+    y: 450,
     width: 125,
     height: 165,
   },
@@ -33,9 +34,9 @@ const GARMENT_FIT = {
     width: 90,
     height: 55,
   },
-    headwear: {
+  headwear: {
     x: 300,
-    y: 60,
+    y: 75,
     width: 95,
     height: 50,
   },
@@ -68,43 +69,156 @@ function getBodyLandmarks(frame, bodyType) {
 function getGarmentFit(garment, frame, bodyType) {
   const body = getBodyLandmarks(frame, bodyType);
 
-  //Start with the existing clothing positions.
-  const base = GARMENT_FIT[garment.category];
+  const fit = {
+    x: 300,
+    y: 0,
+    width: 0,
+    height: 0,
+  };
 
-  if (!base) return null;
+  switch (garment.category) {
+    case "tops":
+      fit.width = body.shoulders * 1.65;
+      fit.height = 220;
+      fit.y = 235;
+      break;
 
-  //Jackets need to cover the shoulders.
-  if (garment.id === "1950s-na-greaser-jacket-01") {
-    return {
-      ...base,
-      width: body.shoulders * 1.5,
-      height: 175,
-      y: 205,
-    };
+    case "bottoms":
+      fit.width = body.hips * 2.5;
+      fit.height = 240;
+      fit.y = 420;
+      break;
+
+    case "headwear":
+      fit.width = 115;
+      fit.height = 60;
+      fit.y = 25;
+      break;
+
+    case "shoes":
+      fit.width = 90;
+      fit.height = 55;
+      fit.y = 730;
+      break;
+
+    default:
+      return null;
   }
 
-  //Corsets sit lower and fit closer to the waist.
-  if (garment.id === "1890s-eu-victorian-corset-01") {
-    return {
-      ...base,
-      width: body.shoulders * 0.95,
-      height: 155,
-      y: 235,
-    };
+  switch (garment.id) {
+    case "1890s-eu-victorian-corset-01":
+      fit.width = body.shoulders * 1.45;
+      fit.height = 230;
+      fit.y = 235;
+      break;
+
+    case "1890s-eu-edwardian-skirt-01":
+      fit.width = body.hips * 2.8;
+      fit.height = 260;
+      fit.y = 420;
+      break;
+
+    case "1990s-ea-harajuku-skirt-01":
+      fit.width = body.hips * 2.4;
+      fit.height = 140;
+      fit.y = 360;
+      break;
+
+    case "1990s-na-carpenter-jeans-01":
+      fit.width = body.hips * 1.5;
+      fit.height = 380;
+      fit.y = 515;
+      break;
   }
 
-  // Skirts fit around the hips.
-  if (garment.id === "1990s-ea-harajuku-skirt-01") {
-    return {
-      ...base,
-      width: body.hips * 1.83,
-      height: 190,
-      y: 400,
-    };
-  }
-
-  return base;
+  return fit;
 }
+
+function resizeGarmentDrawings(canvas, garment, oldFit) {
+  const newCenter = garment.getCenterPoint();
+
+  const ratioX = garment.scaleX / oldFit.scaleX;
+  const ratioY = garment.scaleY / oldFit.scaleY;
+
+  const drawings = canvas.getObjects().filter(
+    (object) =>
+      object.data?.role === "garment-drawing" &&
+      object.data?.garmentId === garment.data?.garmentId
+  );
+
+  function transformObject(object) {
+    const center = object.getCenterPoint();
+
+    const offsetX = center.x - oldFit.center.x;
+    const offsetY = center.y - oldFit.center.y;
+
+    object.set({
+      scaleX: object.scaleX * ratioX,
+      scaleY: object.scaleY * ratioY,
+    });
+
+    object.setPositionByOrigin(
+      new fabric.Point(
+        newCenter.x + offsetX * ratioX,
+        newCenter.y + offsetY * ratioY
+      ),
+      "center",
+      "center"
+    );
+
+    object.setCoords();
+    object.dirty = true;
+  }
+
+  drawings.forEach((drawing) => {
+    transformObject(drawing);
+
+    // Resize the clipping boundary along with the drawing.
+    if (drawing.clipPath?.absolutePositioned) {
+      transformObject(drawing.clipPath);
+    }
+  });
+
+  canvas.requestRenderAll();
+}
+
+function applyGarmentFit(garment, garmentInfo, frame, bodyType) {
+  const fit = getGarmentFit(garmentInfo, frame, bodyType);
+
+  if (!fit) return;
+
+  // Remember the garment's previous position and scale.
+  const oldFit = {
+    center: garment.getCenterPoint(),
+    scaleX: garment.scaleX || 1,
+    scaleY: garment.scaleY || 1,
+  };
+
+  garment.set({
+    originX: "center",
+    originY: "center",
+    scaleX: fit.width / garment.width,
+    scaleY: fit.height / garment.height,
+  });
+
+  garment.setPositionByOrigin(
+    new fabric.Point(fit.x, fit.y),
+    "center",
+    "center"
+  );
+
+  garment.setCoords();
+
+  // Resize existing drawings whenever the garment changes.
+  if (garment.canvas) {
+    resizeGarmentDrawings(
+      garment.canvas,
+      garment,
+      oldFit
+    );
+  }
+}
+
 //Gets the layer type from the saved data.
 function getLayer(object) {
   return object.data?.layerType ?? object.layerType ?? "accessories";
@@ -208,11 +322,20 @@ async function erasePaintObject(paint, eraser, canvasWidth, canvasHeight) {
   if (right <= left || bottom <= top) return null;
 
   const source = new fabric.StaticCanvas(null, {
-    width: canvasWidth, height: canvasHeight, renderOnAddRemove: false,
-  });
-  const mask = new fabric.StaticCanvas(null, {
-    width: canvasWidth, height: canvasHeight, renderOnAddRemove: false,
-  });
+  width: canvasWidth,
+  height: canvasHeight,
+  enableRetinaScaling: false,
+  renderOnAddRemove: false,
+  backgroundColor: "transparent",
+});
+
+const mask = new fabric.StaticCanvas(null, {
+  width: canvasWidth,
+  height: canvasHeight,
+  enableRetinaScaling: false,
+  renderOnAddRemove: false,
+  backgroundColor: "transparent",
+});
   try {
     const paintCopy = await paint.clone();
     const eraseCopy = await eraser.clone();
@@ -249,6 +372,102 @@ async function erasePaintObject(paint, eraser, canvasWidth, canvasHeight) {
     return replacement;
   } finally {
     await Promise.all([source.dispose(), mask.dispose()]);
+  }
+}
+
+async function fillGarmentRegion(
+  canvas,
+  garment,
+  point,
+  color
+) {
+  const width = canvas.getWidth();
+  const height = canvas.getHeight();
+
+  // Create a temporary canvas containing only the target garment.
+  const temporaryCanvas = new fabric.StaticCanvas(null, {
+  width,
+  height,
+  enableRetinaScaling: false,
+  renderOnAddRemove: false,
+  backgroundColor: "transparent",
+});
+
+  try {
+    const garmentClone = await garment.clone();
+
+    temporaryCanvas.add(garmentClone);
+
+    // Include existing paint and drawings on this garment.
+    const drawings = canvas.getObjects().filter(
+      (object) =>
+        object.data?.role === "garment-drawing" &&
+        object.data?.garmentId === garment.data?.garmentId
+    );
+
+    for (const drawing of drawings) {
+      const clone = await drawing.clone();
+      temporaryCanvas.add(clone);
+    }
+
+    temporaryCanvas.renderAll();
+
+    const context = temporaryCanvas.lowerCanvasEl.getContext("2d");
+
+    const imageData = context.getImageData(
+      0,
+      0,
+      width,
+      height
+    );
+
+    // Fill the enclosed region that was clicked.
+    const filledRegion = floodFill(
+      imageData,
+      point.x,
+      point.y,
+      color
+    );
+
+    if (!filledRegion) return null;
+
+    // Convert the filled region into a transparent image.
+    const outputCanvas = document.createElement("canvas");
+
+    outputCanvas.width = width;
+    outputCanvas.height = height;
+
+    const outputContext = outputCanvas.getContext("2d");
+
+    outputContext.putImageData(filledRegion, 0, 0);
+
+    const fillImage = await fabric.FabricImage.fromURL(
+      outputCanvas.toDataURL("image/png")
+    );
+
+    fillImage.set({
+      left: 0,
+      top: 0,
+      originX: "left",
+      originY: "top",
+      selectable: false,
+      evented: false,
+      data: {
+        role: "garment-drawing",
+        garmentId: garment.data?.garmentId,
+        layerType: "accessories",
+        paintType: "fill",
+      },
+    });
+
+    // Prevent paint from extending outside the garment.
+    fillImage.clipPath = await makeGarmentClip(garment);
+
+    fillImage.setCoords();
+
+    return fillImage;
+  } finally {
+    await temporaryCanvas.dispose();
   }
 }
 
@@ -360,6 +579,17 @@ function saveHistory(action) {
   const [opacity, setOpacity] = useState(1);
   const [isEraser, setIsEraser] = useState(false);
 
+  const [isFill, setIsFill] = useState(false);
+
+const isFillRef = useRef(false);
+const fillColorRef = useRef("#ff0000");
+const fillBusyRef = useRef(false);
+
+useEffect(() => {
+  isFillRef.current = isFill;
+  fillColorRef.current = strokeColor;
+}, [isFill, strokeColor]);
+
   const isEraserRef = useRef(false);
 
 useEffect(() => {
@@ -438,43 +668,69 @@ if (onRegisterCanvas) {
     const handlePathCreated = async (e) => {
     const path = e.path;
 
-    // Erase only the paint associated with the currently selected target.
-    if (isEraserRef.current) {
-      canvas.remove(path);
-      const target = activeDrawingGarmentRef.current || mannequinRef.current;
-      const role = target?.data?.role === 'mannequin'
-        ? 'mannequin-drawing' : 'garment-drawing';
-      const garmentId = target?.data?.garmentId;
+    // Erase paint from any clothing or mannequin drawing.
+if (isEraserRef.current) {
+  canvas.remove(path);
+  path.setCoords();
 
-      // Queue operations so fast consecutive erase gestures cannot race.
-      eraseQueueRef.current = eraseQueueRef.current.then(async () => {
-        if (!target || !canvas.getObjects().includes(target)) return;
-        const affected = canvas.getObjects().filter((object) =>
-          object.data?.role === role &&
-          (role === 'mannequin-drawing' || object.data?.garmentId === garmentId) &&
-          object.intersectsWithObject(path)
+  // Queue erase operations to prevent overlapping updates.
+  eraseQueueRef.current = eraseQueueRef.current
+    .then(async () => {
+      const affected = canvas.getObjects().filter(
+        (object) =>
+          (
+            object.data?.role === "garment-drawing" ||
+            object.data?.role === "mannequin-drawing"
+          ) &&
+          (
+            object.intersectsWithObject(path) ||
+            path.isContainedWithinObject(object) ||
+            object.isContainedWithinObject(path)
+          )
+      );
+
+      const changes = [];
+
+      for (const original of affected) {
+        if (!canvas.getObjects().includes(original)) continue;
+
+        const replacement = await erasePaintObject(
+          original,
+          path,
+          canvas.getWidth(),
+          canvas.getHeight()
         );
-        const changes = [];
-        for (const original of affected) {
-          if (!canvas.getObjects().includes(original)) continue;
-          const replacement = await erasePaintObject(
-            original, path, canvas.getWidth(), canvas.getHeight()
-          );
-          if (!replacement || !canvas.getObjects().includes(original)) continue;
-          const index = canvas.getObjects().indexOf(original);
-          canvas.remove(original);
-          canvas.insertAt(index, replacement);
-          changes.push({ original, replacement });
-        }
-        if (changes.length) {
-          saveHistory({ type: 'erase', changes });
-          sortCanvasLayers(canvas);
-        }
-        canvas.requestRenderAll();
-      }).catch((error) => console.error('Erase failed:', error));
-      return;
-    }
 
+        if (
+          !replacement ||
+          !canvas.getObjects().includes(original)
+        ) continue;
+
+        const index = canvas.getObjects().indexOf(original);
+
+        canvas.remove(original);
+        canvas.insertAt(index, replacement);
+
+        changes.push({ original, replacement });
+      }
+
+      if (changes.length) {
+        saveHistory({
+          type: "erase",
+          changes,
+        });
+
+        sortCanvasLayers(canvas);
+      }
+
+      canvas.requestRenderAll();
+    })
+    .catch((error) => {
+      console.error("Erase failed:", error);
+    });
+
+  return;
+}
 
     //Draw on the currently selected garment.
   // Draw on clothing when selected; otherwise draw on the mannequin.
@@ -528,10 +784,75 @@ const clip = await makeGarmentClip(target);
     canvas.on("path:created", handlePathCreated);
     sortCanvasLayers(canvas);
 
+    // Paint bucket tool.
+const handleFillClick = async (event) => {
+  if (!isFillRef.current || fillBusyRef.current) return;
+
+  const point = canvas.getScenePoint(event.e);
+
+  // Find the topmost garment underneath the click.
+  const garments = canvas
+    .getObjects()
+    .filter(
+      (object) => object.data?.role === "garment"
+    )
+    .reverse();
+
+  const target = garments.find(
+    (garment) => garment.containsPoint(point)
+  );
+
+  if (!target) return;
+
+  fillBusyRef.current = true;
+
+  try {
+    const filledRegion = await fillGarmentRegion(
+      canvas,
+      target,
+      point,
+      fillColorRef.current
+    );
+
+    if (!filledRegion) return;
+
+    // Make sure the garment still exists.
+    if (!canvas.getObjects().includes(target)) return;
+
+    canvas.add(filledRegion);
+
+    // Reuse the existing drawing undo/redo system.
+    saveHistory({
+      type: "drawing",
+      path: filledRegion,
+    });
+
+    activeDrawingGarmentRef.current = target;
+
+    updateGarmentBoundary(
+      canvas,
+      garmentBoundaryRef.current,
+      target
+    );
+
+    sortCanvasLayers(canvas);
+    canvas.requestRenderAll();
+
+  } catch (error) {
+    console.error("Paint bucket failed:", error);
+  } finally {
+    fillBusyRef.current = false;
+  }
+};
+
+canvas.on("mouse:down", handleFillClick);
+
     
 return () => {
   cancelAnimationFrame(animationFrameId);
   canvas.off("path:created", handlePathCreated);
+
+  canvas.off("mouse:down", handleFillClick);
 
   // Sprint 3: Release references to unused canvas objects.
   undoStackRef.current = [];
@@ -611,6 +932,37 @@ mannequin.setCoords();
       mannequinRef.current = mannequin;
       canvas.add(mannequin);
 
+      // Refit every equipped garment to the new mannequin.
+const garments = canvas.getObjects().filter(
+  (object) => object.data?.role === "garment"
+);
+
+garments.forEach((garment) => {
+  const garmentInfo = clothingCatalog.items.find(
+    (item) => item.id === garment.data?.garmentId
+  );
+
+  if (!garmentInfo) return;
+
+  applyGarmentFit(
+    garment,
+    garmentInfo,
+    frame,
+    bodyType
+  );
+});
+
+// Update the drawing boundary.
+if (activeDrawingGarmentRef.current) {
+  updateGarmentBoundary(
+    canvas,
+    garmentBoundaryRef.current,
+    activeDrawingGarmentRef.current
+  );
+}
+
+canvas.requestRenderAll();
+
       // UPDATED (Week 4): Keeps the mannequin behind the clothing.
       sortCanvasLayers(canvas);
     } catch (error) {
@@ -639,7 +991,12 @@ useEffect(() => {
       if (cancelled || loadId !== garmentLoadRef.current) return;
 
       const category = selectedGarment.category;
-      const oldGarment = equippedGarmentsRef.current[category];
+
+const oldGarment = canvas.getObjects().find(
+  (object) =>
+    object.data?.role === "garment" &&
+    object.data?.layerType === category
+) || null;
 
       // Starting size and position for testing the SVG.
       // We'll replace this with body-landmark fitting.
@@ -648,56 +1005,50 @@ useEffect(() => {
       if (!mannequin) return;
 
       // UPDATED (Week 5): Fit clothing to the selected mannequin.
-       const fit = getGarmentFit(selectedGarment, frame, bodyType);
+garment.set({
+  data: {
+    role: "garment",
+    layerType: category,
+    garmentId: selectedGarment.id,
+  },
+});
 
-      if (!fit) return;
+applyGarmentFit(
+  garment,
+  selectedGarment,
+  frame,
+  bodyType
+);
 
-      const scaleX = fit.width / garment.width;
-      const scaleY = fit.height / garment.height;
+      const removedDrawings = [];
 
-      garment.set({
-        originX: "center",
-        originY: "center",
-        scaleX: scaleX,
-        scaleY: scaleY,
-        selectable: false,
-        evented: false,
-        data: {
-          role: "garment",
-          layerType: category,
-          garmentId: selectedGarment.id,
-        },
-      });
-      // UPDATED (Week 5): Centers clothing over the correct body area.
-        garment.setPositionByOrigin(
-        new fabric.Point(fit.x, fit.y),
-         "center",
-         "center"
-         );
+// Find all existing garments in the same category.
+const previousGarments = canvas.getObjects().filter(
+  (object) =>
+    object.data?.role === "garment" &&
+    object.data?.layerType === category
+);
 
-      garment.setCoords();
+for (const previousGarment of previousGarments) {
+  const oldId = previousGarment.data?.garmentId;
 
-      const removedDrawings = []; //save the clothing change
+  // Remove all paint associated with the old garment.
+  if (oldId !== selectedGarment.id) {
+    const oldDrawings = canvas.getObjects().filter(
+      (object) =>
+        object.data?.role === "garment-drawing" &&
+        object.data?.garmentId === oldId
+    );
 
-      if (oldGarment) {
-           const oldId = oldGarment.data?.garmentId;
+    oldDrawings.forEach((object) => {
+      removedDrawings.push(object);
+      canvas.remove(object);
+    });
+  }
 
-          //Only remove drawings when switching to a different garment.
-           if (oldId !== selectedGarment.id) {
-            canvas.getObjects()
-              .filter((object) =>
-                 object.data?.role === "garment-drawing" &&
-                 object.data?.garmentId === oldId
-          )
-       .forEach((object) => {
-        removedDrawings.push(object);
-        canvas.remove(object);
-          });
-        }
-
-        canvas.remove(oldGarment);
-      
-      }
+  // Remove the old clothing itself.
+  canvas.remove(previousGarment);
+}
 
       equippedGarmentsRef.current[category] = garment;
       canvas.add(garment);
@@ -734,7 +1085,7 @@ useEffect(() => {
   return () => {
     cancelled = true;
   };
-}, [selectedGarment, frame, bodyType]);
+}, [selectedGarment]);
 
   // Keep Fabric's logical 600x800 drawing area while scaling its display on narrow screens.
   useEffect(() => {
@@ -906,6 +1257,12 @@ if (garmentExists || (isMannequinDrawing && mannequinRef.current)) {
     const canvas = fabricCanvasRef.current;
     if (!canvas || !canvas.freeDrawingBrush) return;
 
+    canvas.isDrawingMode = !isFill;
+
+canvas.defaultCursor = isFill
+  ? "crosshair"
+  : "default";
+
     canvas.freeDrawingBrush.width = strokeWidth;
     const hex = strokeColor.replace("#", "");
     const r = parseInt(hex.substring(0, 2), 16);
@@ -915,7 +1272,7 @@ if (garmentExists || (isMannequinDrawing && mannequinRef.current)) {
 canvas.freeDrawingBrush.color = isEraser
   ? "rgba(0, 0, 0, 1)"
   : `rgba(${r}, ${g}, ${b}, ${opacity})`;
-  }, [strokeWidth, strokeColor, opacity, isEraser]);
+  }, [strokeWidth, strokeColor, opacity, isEraser, isFill]);
 
   return (
     <div>
@@ -952,12 +1309,49 @@ canvas.freeDrawingBrush.color = isEraser
           />
         </label>
         <button
-          type="button"
-          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          onClick={() => setIsEraser((prev) => !prev)}
-        >
-          {isEraser ? "Switch to Brush" : "Switch to Eraser"}
-        </button>
+  type="button"
+  onClick={() => {
+    setIsEraser(false);
+    setIsFill(false);
+  }}
+  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+    !isEraser && !isFill
+      ? "bg-blue-600 text-white"
+      : "bg-white hover:bg-gray-100"
+  }`}
+>
+  Brush
+</button>
+
+<button
+  type="button"
+  onClick={() => {
+    setIsEraser(true);
+    setIsFill(false);
+  }}
+  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+    isEraser
+      ? "bg-blue-600 text-white"
+      : "bg-white hover:bg-gray-100"
+  }`}
+>
+  Eraser
+</button>
+
+<button
+  type="button"
+  onClick={() => {
+    setIsEraser(false);
+    setIsFill(true);
+  }}
+  className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+    isFill
+      ? "bg-blue-600 text-white"
+      : "bg-white hover:bg-gray-100"
+  }`}
+>
+  Fill
+</button>
 
 <button
   type="button"
