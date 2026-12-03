@@ -99,7 +99,8 @@ export default function ExportShareModal({
             type="button"
             onClick={onClose}
             disabled={isProcessing}
-            aria-label="Close export popup"
+            title="Close the export window"
+aria-label="Close export popup"
           >
             <X size={22} />
           </button>
@@ -154,7 +155,8 @@ export default function ExportShareModal({
             <button
               key={option.name}
               type="button"
-              onClick={() => setBackgroundColor(option.color)}
+              title={`Use ${option.name} as the background`}
+onClick={() => setBackgroundColor(option.color)}
               aria-label={`${option.name} background`}
               aria-pressed={backgroundColor === option.color}
               className={`rounded-lg border-2 p-2 ${
@@ -178,7 +180,8 @@ export default function ExportShareModal({
         <div className="flex gap-3">
           <button
             type="button"
-            onClick={() => onExport(designOptions)}
+            title="Download your outfit as a PNG"
+onClick={() => onExport(designOptions)}
             disabled={buttonsDisabled}
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-700 disabled:opacity-50"
           >
@@ -188,7 +191,8 @@ export default function ExportShareModal({
 
           <button
             type="button"
-            onClick={() => onShare(designOptions)}
+            title="Share your outfit using supported apps"
+onClick={() => onShare(designOptions)}
             disabled={buttonsDisabled}
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >

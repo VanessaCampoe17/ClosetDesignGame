@@ -102,6 +102,22 @@ export default function SavedOutfitsModal({
                 key={outfit.id}
                 className="flex flex-col gap-3 rounded-xl border border-gray-200 p-3 hover:border-gray-400 sm:flex-row sm:items-center sm:justify-between"
               >
+                {/* Saved outfit thumbnail */}
+                <div className="flex h-28 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-gray-50">
+                  {typeof outfit.thumbnail === "string" &&
+                  outfit.thumbnail.startsWith("data:image/png;base64,") ? (
+                    <img
+                      src={outfit.thumbnail}
+                      alt={`Preview of ${outfit.name}`}
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <span className="px-2 text-center text-xs text-gray-400">
+                      No preview available
+                    </span>
+                  )}
+                </div>
+
                 <div className="min-w-0">
                   <h3 className="break-words text-sm font-semibold text-gray-900">
                     {outfit.name}
@@ -116,7 +132,8 @@ export default function SavedOutfitsModal({
                 <div className="flex shrink-0 gap-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    title="Restore this outfit to the canvas"
+onClick={() => {
                       onLoadOutfit(outfit);
                       onClose();
                     }}
@@ -127,7 +144,8 @@ export default function SavedOutfitsModal({
 
                   <button
                     type="button"
-                    onClick={() => onDeleteOutfit(outfit.id)}
+                    title="Delete this saved outfit"
+onClick={() => onDeleteOutfit(outfit.id)}
                     className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
                   >
                     Delete
