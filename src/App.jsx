@@ -55,14 +55,16 @@ function App() {
   }, []);
 
   // Save current design configuration + Fabric drawing layers to localStorage
-  const handleSaveCurrentOutfit = () => {
-    const nameToSave = outfitNameInput.trim() || `Design #${savedOutfits.length + 1}`;
+  const handleSaveCurrentOutfit = async () => {
+    const nameToSave =
+      outfitNameInput.trim() || `Design #${savedOutfits.length + 1}`;
+
     const metadata = {
       frame: selectedFrame,
       bodyType: selectedBodyType,
+      thumbnail: null,
     };
 
-    // Serialize Fabric canvas drawings if available
     const garmentIds = selectedGarment ? [selectedGarment.id] : [];
     const canvasJSON =
       canvasInterfaceRef.current?.getCanvasJSON(garmentIds) || null;
@@ -71,9 +73,57 @@ function App() {
       drawingJSON: canvasJSON,
     };
 
-    saveOutfit(nameToSave, canvasPayload, metadata);
-    setSavedOutfits(getSavedOutfits());
-    setOutfitNameInput("");
+    // Generate a small preview of the saved outfit.
+    try {
+      const imageUrl =
+        await canvasInterfaceRef.current?.exportOutfitPNG("#ffffff");
+
+      if (imageUrl) {
+        const image = new Image();
+        image.src = imageUrl;
+        await image.decode();
+
+        const thumbnailCanvas = document.createElement("canvas");
+        const scale = Math.min(
+          160 / image.width,
+          200 / image.height,
+          1
+        );
+
+        thumbnailCanvas.width = Math.max(
+          1, Math.round(image.width * scale)
+        );
+        thumbnailCanvas.height = Math.max(
+          1, Math.round(image.height * scale)
+        );
+
+        const context = thumbnailCanvas.getContext("2d");
+
+        if (context) {
+          context.drawImage(
+            image,
+            0,
+            0,
+            thumbnailCanvas.width,
+            thumbnailCanvas.height
+          );
+
+          metadata.thumbnail =
+            thumbnailCanvas.toDataURL("image/png");
+        }
+      }
+    } catch (error) {
+      console.error("Could not generate thumbnail:", error);
+    }
+
+    try {
+      saveOutfit(nameToSave, canvasPayload, metadata);
+      setSavedOutfits(getSavedOutfits());
+      setOutfitNameInput("");
+    } catch (error) {
+      console.error("Could not save outfit:", error);
+      alert("Unable to save outfit. Browser storage may be full.");
+    }
   };
 
   // Restore outfit configuration & drawn canvas strokes from localStorage
@@ -154,7 +204,7 @@ function App() {
       );
       const imageFile =
         typeof File === "function"
-          ? new File([imageBlob], "closet-design.png", {
+          ? new File([imageBlob], fileName, {
               type: "image/png",
             })
           : null;
@@ -176,7 +226,7 @@ function App() {
 
       const downloadLink = document.createElement("a");
       downloadLink.href = pngDataUrl;
-      downloadLink.download = "closet-design.png";
+      downloadLink.download = fileName;
       downloadLink.click();
       setShareMessage(
         "Image sharing isn't supported in this browser, so the design was downloaded instead.",
@@ -232,7 +282,7 @@ function App() {
         </div>
 
         <div className="text-sm text-gray-500">
-          Increment 1 Design Studio
+          Fashion Design Studio
         </div>
       </nav>
 
@@ -245,7 +295,8 @@ function App() {
 
           {/* Era drawer */}
           <button
-            onClick={() => setEraOpen((previous) => !previous)}
+            title="Filter clothing by historical era"
+onClick={() => setEraOpen((previous) => !previous)}
             className="mb-2 flex w-full items-center justify-between rounded-lg border p-3 hover:bg-gray-50"
           >
             <span className="flex items-center gap-2">
@@ -265,7 +316,8 @@ function App() {
               {eras.map((era) => (
                 <button
                   key={era}
-                  onClick={() => setSelectedEra(era)}
+                  title="Choose a historical era"
+onClick={() => setSelectedEra(era)}
                   className={`block w-full rounded p-2 text-left text-sm ${
                     selectedEra === era
                       ? "bg-gray-200 font-semibold"
@@ -280,7 +332,8 @@ function App() {
 
           {/* Region drawer */}
           <button
-            onClick={() =>
+            title="Filter clothing by geographic region"
+onClick={() =>
               setRegionOpen((previous) => !previous)
             }
             className="mb-2 flex w-full items-center justify-between rounded-lg border p-3 hover:bg-gray-50"
@@ -302,7 +355,8 @@ function App() {
               {regions.map((region) => (
                 <button
                   key={region}
-                  onClick={() => setSelectedRegion(region)}
+                  title="Choose a geographic region"
+onClick={() => setSelectedRegion(region)}
                   className={`block w-full rounded p-2 text-left text-sm ${
                     selectedRegion === region
                       ? "bg-gray-200 font-semibold"
@@ -325,7 +379,8 @@ function App() {
               {categories.map((category) => (
                 <button
                   key={category}
-                  onClick={() => setSelectedCategory(category)}
+                  title="Filter by clothing category"
+onClick={() => setSelectedCategory(category)}
                   className={`rounded-lg border px-3 py-2 text-sm capitalize ${
                     selectedCategory === category
                       ? "bg-black text-white"
@@ -351,7 +406,8 @@ function App() {
                 <button
                   key={frame}
                   type="button"
-                  onClick={() => setSelectedFrame(frame)}
+                  title="Change the mannequin frame"
+onClick={() => setSelectedFrame(frame)}
                   className={`rounded border p-2 text-xs capitalize ${
                     selectedFrame === frame
                       ? "bg-black text-white"
@@ -369,7 +425,8 @@ function App() {
                 <button
                   key={bodyType}
                   type="button"
-                  onClick={() => setSelectedBodyType(bodyType)}
+                  title="Change the mannequin body type"
+onClick={() => setSelectedBodyType(bodyType)}
                   className={`rounded border p-2 text-xs capitalize ${
                     selectedBodyType === bodyType
                       ? "bg-black text-white"
@@ -397,14 +454,16 @@ function App() {
               />
               <button
                 type="button"
-                onClick={handleSaveCurrentOutfit}
+                title="Save your current outfit"
+onClick={handleSaveCurrentOutfit}
                 className="w-full rounded bg-black py-1.5 text-xs font-semibold text-white hover:bg-gray-800"
               >
                 Save Current Look
               </button>
               <button
                 type="button"
-                onClick={() => setIsSavedModalOpen(true)}
+                title="Browse your saved outfits"
+onClick={() => setIsSavedModalOpen(true)}
                 className="w-full rounded border border-gray-300 bg-white py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100"
               >
                 View Saved Looks ({savedOutfits.length})
@@ -427,7 +486,8 @@ function App() {
                 {filteredGarments.map((garment) => (
                   <button
                     key={garment.id}
-                    onClick={() => setSelectedGarment(garment)}
+                    title="Place this garment on the mannequin"
+onClick={() => setSelectedGarment(garment)}
                     className={`w-full rounded-lg border p-3 text-left ${
                       selectedGarment?.id === garment.id
                         ? "border-black bg-gray-100"
@@ -463,7 +523,8 @@ function App() {
                 setShareMessage("");
                 setIsExportModalOpen(true);
               }}
-              disabled={isSharingDesign}
+              title="Preview, export or share your outfit"
+disabled={isSharingDesign}
               className="flex shrink-0 items-center gap-2 rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-wait disabled:opacity-60"
             >
               <Share2 size={17} />

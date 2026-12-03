@@ -52,6 +52,11 @@ export function saveOutfit(name, canvasState, metadata = {}) {
       frame: typeof metadata.frame === "string" ? metadata.frame : "neutral",
       bodyType:
         typeof metadata.bodyType === "string" ? metadata.bodyType : "average",
+      thumbnail:
+        typeof metadata.thumbnail === "string" &&
+        metadata.thumbnail.startsWith("data:image/png;base64,")
+          ? metadata.thumbnail
+          : null,
       canvasState: canvasState,
     };
 

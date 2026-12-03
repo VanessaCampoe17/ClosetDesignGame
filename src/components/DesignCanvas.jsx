@@ -1283,7 +1283,8 @@ canvas.freeDrawingBrush.color = isEraser
             type="range"
             min="1"
             max="50"
-            value={strokeWidth}
+            title="Adjust brush thickness"
+value={strokeWidth}
             onChange={(e) => setStrokeWidth(Number(e.target.value))}
           />
         </label>
@@ -1291,7 +1292,8 @@ canvas.freeDrawingBrush.color = isEraser
           Color:
           <input
             type="color"
-            value={strokeColor}
+            title="Choose your drawing color"
+value={strokeColor}
             onChange={(e) => setStrokeColor(e.target.value)}
             disabled={isEraser}
           />
@@ -1303,14 +1305,16 @@ canvas.freeDrawingBrush.color = isEraser
             min="0.1"
             max="1"
             step="0.05"
-            value={opacity}
+            title="Adjust brush transparency"
+value={opacity}
             onChange={(e) => setOpacity(Number(e.target.value))}
             disabled={isEraser}
           />
         </label>
         <button
   type="button"
-  onClick={() => {
+  title="Draw on your garment"
+onClick={() => {
     setIsEraser(false);
     setIsFill(false);
   }}
@@ -1325,7 +1329,8 @@ canvas.freeDrawingBrush.color = isEraser
 
 <button
   type="button"
-  onClick={() => {
+  title="Erase painted strokes"
+onClick={() => {
     setIsEraser(true);
     setIsFill(false);
   }}
@@ -1340,7 +1345,8 @@ canvas.freeDrawingBrush.color = isEraser
 
 <button
   type="button"
-  onClick={() => {
+  title="Fill an area with the selected color"
+onClick={() => {
     setIsEraser(false);
     setIsFill(true);
   }}
@@ -1355,7 +1361,8 @@ canvas.freeDrawingBrush.color = isEraser
 
 <button
   type="button"
-  onClick={async () => {
+  title="Download your outfit as an image"
+onClick={async () => {
     try {
       const canvas = fabricCanvasRef.current;
       const png = await renderOutfitOffscreen(canvas);
@@ -1375,14 +1382,16 @@ canvas.freeDrawingBrush.color = isEraser
 
       {/* Undo and redo drawing buttons. */}
 <button
-  onClick={handleUndo}
+  title="Undo your last change"
+onClick={handleUndo}
    disabled={undoStackRef.current.length === 0}
 >
   Undo
 </button>
 
 <button
-  onClick={handleRedo}
+  title="Restore your last undone change"
+onClick={handleRedo}
   disabled={redoStackRef.current.length === 0}
 >
   Redo
