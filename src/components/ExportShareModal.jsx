@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { X, Download, Share2 } from "lucide-react";
 
 const backgroundOptions = [
@@ -22,6 +22,103 @@ export default function ExportShareModal({
   const [previewUrl, setPreviewUrl] = useState("");
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
+
+  const dialogRef = useRef(null);
+
+  // Manage keyboard focus and prevent background scrolling.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+
+    // Lock background scrolling while the modal is open.
+    document.body.style.overflow = "hidden";
+
+    // Find visible and enabled keyboard-accessible controls.
+    const getFocusableElements = () =>
+      Array.from(
+        dialog.querySelectorAll(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(
+        (element) =>
+          !element.matches(":disabled") &&
+          element.tabIndex >= 0 &&
+          element.getClientRects().length > 0
+      );
+
+    // Automatically move focus into the modal.
+    const initialElements = getFocusableElements();
+
+    if (initialElements.length > 0) {
+      initialElements[0].focus();
+    } else {
+      dialog.focus();
+    }
+
+    // Trap Tab and Shift + Tab navigation inside the modal.
+    const handleTabKey = (event) => {
+      if (event.key !== "Tab") return;
+
+      const focusableElements = getFocusableElements();
+
+      if (focusableElements.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const firstElement = focusableElements[0];
+      const lastElement =
+        focusableElements[focusableElements.length - 1];
+
+      const activeElement = document.activeElement;
+
+      // Return focus to the modal if it moves outside.
+      if (!focusableElements.includes(activeElement)) {
+        event.preventDefault();
+
+        if (event.shiftKey) {
+          lastElement.focus();
+        } else {
+          firstElement.focus();
+        }
+
+        return;
+      }
+
+      // Shift + Tab on the first control moves to the last.
+      if (event.shiftKey && activeElement === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      }
+
+      // Tab on the last control moves back to the first.
+      else if (!event.shiftKey && activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleTabKey);
+
+    // Restore scrolling and focus when the modal closes.
+    return () => {
+      document.removeEventListener("keydown", handleTabKey);
+      document.body.style.overflow = previousOverflow;
+
+      if (
+        previousFocus instanceof HTMLElement &&
+        previousFocus.isConnected
+      ) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
 
   // Update the preview whenever the background changes.
   useEffect(() => {
@@ -81,10 +178,12 @@ export default function ExportShareModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-modal-title"
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-white p-6 shadow-xl"
       >
         {/* Header */}
         <div className="mb-4 flex items-center justify-between">
@@ -100,7 +199,7 @@ export default function ExportShareModal({
             onClick={onClose}
             disabled={isProcessing}
             title="Close the export window"
-aria-label="Close export popup"
+            aria-label="Close export popup"
           >
             <X size={22} />
           </button>
@@ -156,7 +255,7 @@ aria-label="Close export popup"
               key={option.name}
               type="button"
               title={`Use ${option.name} as the background`}
-onClick={() => setBackgroundColor(option.color)}
+              onClick={() => setBackgroundColor(option.color)}
               aria-label={`${option.name} background`}
               aria-pressed={backgroundColor === option.color}
               className={`rounded-lg border-2 p-2 ${
@@ -181,7 +280,7 @@ onClick={() => setBackgroundColor(option.color)}
           <button
             type="button"
             title="Download your outfit as a PNG"
-onClick={() => onExport(designOptions)}
+            onClick={() => onExport(designOptions)}
             disabled={buttonsDisabled}
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-gray-700 disabled:opacity-50"
           >
@@ -192,7 +291,7 @@ onClick={() => onExport(designOptions)}
           <button
             type="button"
             title="Share your outfit using supported apps"
-onClick={() => onShare(designOptions)}
+            onClick={() => onShare(designOptions)}
             disabled={buttonsDisabled}
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
