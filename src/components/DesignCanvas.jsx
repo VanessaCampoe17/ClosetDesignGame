@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as fabric from "fabric";
 import { restoreCanvas, serializeCanvas } from "../utils/canvasSerialization";
+import { MousePointer2 } from "lucide-react";
 import { floodFill } from "../utils/floodFill";
 
 //Gets the mannequin and clothing information.
@@ -578,17 +579,21 @@ function saveHistory(action) {
   const [strokeColor, setStrokeColor] = useState("#ff0000");
   const [opacity, setOpacity] = useState(1);
   const [isEraser, setIsEraser] = useState(false);
+  const [isSelectingGarment, setIsSelectingGarment] = useState(false);
+  const [activeDrawingGarmentName, setActiveDrawingGarmentName] = useState("");
 
   const [isFill, setIsFill] = useState(false);
 
 const isFillRef = useRef(false);
+const isSelectingGarmentRef = useRef(false);
 const fillColorRef = useRef("#ff0000");
 const fillBusyRef = useRef(false);
 
 useEffect(() => {
   isFillRef.current = isFill;
+  isSelectingGarmentRef.current = isSelectingGarment;
   fillColorRef.current = strokeColor;
-}, [isFill, strokeColor]);
+}, [isFill, isSelectingGarment, strokeColor]);
 
   const isEraserRef = useRef(false);
 
@@ -786,6 +791,29 @@ const clip = await makeGarmentClip(target);
 
     // Paint bucket tool.
 const handleFillClick = async (event) => {
+  if (isSelectingGarmentRef.current) {
+    const point = canvas.getScenePoint(event.e);
+    const target = canvas
+      .getObjects()
+      .filter((object) => object.data?.role === "garment")
+      .reverse()
+      .find((garment) => garment.containsPoint(point));
+
+    if (!target) return;
+
+    activeDrawingGarmentRef.current = target;
+    updateGarmentBoundary(canvas, garmentBoundaryRef.current, target);
+    setActiveDrawingGarmentName(
+      clothingCatalog.items.find(
+        (item) => item.id === target.data?.garmentId
+      )?.name || "Selected garment"
+    );
+    setIsSelectingGarment(false);
+    setIsEraser(false);
+    setIsFill(false);
+    return;
+  }
+
   if (!isFillRef.current || fillBusyRef.current) return;
 
   const point = canvas.getScenePoint(event.e);
@@ -1064,6 +1092,7 @@ for (const previousGarment of previousGarments) {
 
           //Draw on the most recently selected garment.
         activeDrawingGarmentRef.current = garment;
+          setActiveDrawingGarmentName(selectedGarment.name);
 
       //Move the drawing boundary to this garment.
     
@@ -1257,11 +1286,13 @@ if (garmentExists || (isMannequinDrawing && mannequinRef.current)) {
     const canvas = fabricCanvasRef.current;
     if (!canvas || !canvas.freeDrawingBrush) return;
 
-    canvas.isDrawingMode = !isFill;
+    canvas.isDrawingMode = !isFill && !isSelectingGarment;
 
-canvas.defaultCursor = isFill
-  ? "crosshair"
-  : "default";
+canvas.defaultCursor = isSelectingGarment
+  ? "pointer"
+  : isFill
+    ? "crosshair"
+    : "default";
 
     canvas.freeDrawingBrush.width = strokeWidth;
     const hex = strokeColor.replace("#", "");
@@ -1272,7 +1303,14 @@ canvas.defaultCursor = isFill
 canvas.freeDrawingBrush.color = isEraser
   ? "rgba(0, 0, 0, 1)"
   : `rgba(${r}, ${g}, ${b}, ${opacity})`;
-  }, [strokeWidth, strokeColor, opacity, isEraser, isFill]);
+  }, [
+    strokeWidth,
+    strokeColor,
+    opacity,
+    isEraser,
+    isFill,
+    isSelectingGarment,
+  ]);
 
   return (
     <div>
@@ -1313,8 +1351,28 @@ value={opacity}
         </label>
         <button
   type="button"
+          title="Click a garment on the canvas to select it for brushing"
+          aria-pressed={isSelectingGarment}
+          onClick={() => {
+            setIsSelectingGarment((previous) => !previous);
+            setIsEraser(false);
+            setIsFill(false);
+          }}
+          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${
+            isSelectingGarment
+              ? "bg-blue-600 text-white"
+              : "bg-white hover:bg-gray-100"
+          }`}
+        >
+          <MousePointer2 size={16} />
+          Select Garment
+        </button>
+
+        <button
+          type="button"
   title="Draw on your garment"
 onClick={() => {
+            setIsSelectingGarment(false);
     setIsEraser(false);
     setIsFill(false);
   }}
@@ -1331,6 +1389,7 @@ onClick={() => {
   type="button"
   title="Erase painted strokes"
 onClick={() => {
+    setIsSelectingGarment(false);
     setIsEraser(true);
     setIsFill(false);
   }}
@@ -1347,6 +1406,7 @@ onClick={() => {
   type="button"
   title="Fill an area with the selected color"
 onClick={() => {
+    setIsSelectingGarment(false);
     setIsEraser(false);
     setIsFill(true);
   }}
@@ -1397,6 +1457,14 @@ onClick={handleRedo}
   Redo
 </button>
       </div>
+
+      <p className="mb-3 text-sm text-gray-600" role="status">
+        {isSelectingGarment
+          ? "Click a garment on the canvas to make it the brush target."
+          : activeDrawingGarmentName
+            ? `Brush target: ${activeDrawingGarmentName}`
+            : "No garment selected; brushing will target the mannequin."}
+      </p>
 
       <div className="mb-3 text-sm">
         <strong>FPS: {fps}</strong>
