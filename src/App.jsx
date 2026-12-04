@@ -1,6 +1,7 @@
 //Hello. Just practice for pushing stuff.
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import TitleScreen from "./TitleScreen";
 import { getSavedOutfits, saveOutfit, deleteOutfit } from "./utils/outfitStorage";
 import SavedOutfitsModal from "./components/SavedOutfitsModal";
 import ExportShareModal from "./components/ExportShareModal";
@@ -18,6 +19,7 @@ import clothingCatalog from "./data/clothingCatalog.json";
 import { getCanvasGarmentIds } from "./utils/canvasSerialization";
 
 function App() {
+  const [gameStarted, setGameStarted] = useState(false);
   const [eraOpen, setEraOpen] = useState(false);
   const [regionOpen, setRegionOpen] = useState(false);
 
@@ -271,7 +273,12 @@ function App() {
 
     return eraMatches && regionMatches && categoryMatches;
   });
-
+  //shows the title screen before entering the studio 
+  if (!gameStarted) {
+    return (
+      <TitleScreen onStart={() => setGameStarted(true)} />
+    );
+  }
   return (
     <div className="min-h-screen bg-gray-100 text-gray-900">
       {/* Top navigation bar */}
@@ -281,9 +288,26 @@ function App() {
           <h1 className="text-lg font-bold sm:text-xl">Closet Design Game</h1>
         </div>
 
-        <div className="text-sm text-gray-500">
-          Fashion Design Studio
-        </div>
+        <div className="flex items-center gap-4">
+  <span className="text-sm text-gray-500">
+    Fashion Design Studio
+  </span>
+
+  {/* Return to title screen */}
+  <button
+    type="button"
+    onClick={() => {
+      if (window.confirm(
+        "Return to the main menu? Make sure you have saved your outfit."
+      )) {
+        setGameStarted(false);
+      }
+    }}
+    className="rounded-lg border border-gray-300 bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200"
+  >
+    ♡ Main Menu
+  </button>
+</div>
       </nav>
 
       <div className="flex flex-col lg:flex-row">
