@@ -1,0 +1,93 @@
+.title-screen {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background:
+        radial-gradient(#99999944 1.5px, transparent 1.5px),
+        linear-gradient(135deg, #eeeeee, #a9a9af);
+    background-size: 24px 24px, cover;
+    z-index: 1000;
+}
+
+.title-card {
+    background: #f8f8f8;
+    padding: 50px 70px;
+    border: 2px solid #b0b0b7;
+    border-radius: 30px;
+    text-align: center;
+    box-shadow: 0 10px 35px #00000025;
+    position: relative;
+}
+
+.title-card svg {
+    display: block;
+    margin: 0 auto;
+}
+
+.title-card h1 {
+    font-family: Georgia, serif;
+    font-size: 52px;
+    font-weight: bold;
+    color: #45454d;
+    margin: 15px 0;
+    line-height: 1.1;
+}
+
+.title-card p {
+    color: #777780;
+    letter-spacing: 2px;
+}
+
+.title-decoration {
+    font-size: 25px;
+    color: #9999a2;
+}
+
+/* Start game button */
+.start-button {
+    background: #66666f;
+    color: white;
+    border: none;
+    border-radius: 30px;
+    padding: 15px 45px;
+    font-size: 20px;
+    cursor: pointer;
+    margin: 25px 0;
+    transition: 0.2s ease;
+}
+
+/* Button animation */
+.start-button:hover {
+    background: #45454d;
+    transform: scale(1.07);
+    box-shadow: 0 5px 15px #00000025;
+}
+
+.start-button:active {
+    transform: scale(0.97);
+}
+
+.title-footer {
+    font-size: 12px;
+}
+
+/* Decorative sparkles */
+.title-card::before {
+    content: "✧";
+    position: absolute;
+    top: 25px;
+    left: 30px;
+    color: #9999a2;
+    font-size: 28px;
+}
+
+.title-card::after {
+    content: "✧";
+    position: absolute;
+    bottom: 25px;
+    right: 30px;
+    color: #9999a2;
+    font-size: 28px;
+}
